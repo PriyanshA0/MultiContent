@@ -55,10 +55,10 @@ export async function POST(request: Request) {
       },
       $setOnInsert: {
         connectedAccounts: {
-          instagram: {},
-          twitter: {},
-          linkedin: {},
-          facebook: {},
+          instagram: { connected: false, lastConnectedAt: null },
+          twitter: { connected: false, lastConnectedAt: null },
+          linkedin: { connected: false, lastConnectedAt: null },
+          facebook: { connected: false, lastConnectedAt: null },
         },
       },
     },

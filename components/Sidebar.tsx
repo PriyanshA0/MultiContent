@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, Link2, UserCircle2 } from "lucide-react";
+import { LayoutDashboard, Link2, Settings2, UserCircle2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/connections", label: "Connections", icon: Link2 },
+  { href: "/developer-apps", label: "Developer Apps", icon: Settings2 },
   { href: "/profile", label: "Profile", icon: UserCircle2 },
 ];
 

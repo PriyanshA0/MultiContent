@@ -1,7 +1,13 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { createOAuthState, getConnectUrl, isSupportedOAuthPlatform } from "@/lib/socialAuth";
+import {
+  buildAuthorizationUrl,
+  createOAuthState,
+  createPkceVerifier,
+  getOAuthCredentialsForUser,
+  isSupportedOAuthPlatform,
+} from "@/lib/socialAuth";
 
 export async function GET(
   request: Request,
@@ -14,20 +20,37 @@ export async function GET(
 
   const { platform } = await params;
   if (!isSupportedOAuthPlatform(platform)) {
-    return NextResponse.json({ error: "Unsupported platform" }, { status: 400 });
+    return NextResponse.redirect(new URL("/connections?error=unsupported", request.url));
   }
 
-  const state = `${userId}.${createOAuthState()}`;
-  const redirectUrl = getConnectUrl(platform, state);
+  try {
+    const credentials = await getOAuthCredentialsForUser(userId, platform);
+    const state = `${userId}.${createOAuthState()}`;
+    const codeVerifier = platform === "twitter" ? createPkceVerifier() : undefined;
+    const redirectUrl = buildAuthorizationUrl(platform, credentials, state, codeVerifier);
 
-  const response = NextResponse.redirect(redirectUrl);
-  response.cookies.set(`oauth_state_${platform}`, state, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    maxAge: 600,
-    path: "/",
-  });
+    const response = NextResponse.redirect(redirectUrl);
+    response.cookies.set(`oauth_state_${platform}`, state, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 600,
+      path: "/",
+    });
 
-  return response;
+    if (codeVerifier) {
+      response.cookies.set(`oauth_verifier_${platform}`, codeVerifier, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 600,
+        path: "/",
+      });
+    }
+
+    return response;
+  } catch (error) {
+    const message = error instanceof Error && error.message.includes("not configured") ? "missing-credentials" : "oauth-config";
+    return NextResponse.redirect(new URL(`/connections?error=${message}`, request.url));
+  }
 }

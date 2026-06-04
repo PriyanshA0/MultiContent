@@ -11,6 +11,7 @@ type PlatformCardProps = {
   platform: Platform;
   connected: boolean;
   username?: string;
+  lastConnectedAt?: string | null;
   oauthEnabled: boolean;
   onConnect: (platform: Platform) => void;
   onDisconnect: (platform: Platform) => void;
@@ -21,6 +22,7 @@ export default function PlatformCard({
   platform,
   connected,
   username,
+  lastConnectedAt,
   oauthEnabled,
   onConnect,
   onDisconnect,
@@ -28,6 +30,7 @@ export default function PlatformCard({
 }: PlatformCardProps) {
   const meta = platformMeta[platform];
   const Icon = meta.icon;
+  const formattedLastConnected = lastConnectedAt ? new Date(lastConnectedAt).toLocaleString() : null;
 
   return (
     <Card className="transition hover:border-zinc-700">
@@ -42,6 +45,7 @@ export default function PlatformCard({
         <CardDescription>
           {connected ? `@${username || "account"}` : oauthEnabled ? "Connect your account to publish" : "Coming Soon (Pro)"}
         </CardDescription>
+        {formattedLastConnected && <p className="text-xs text-zinc-500">Last connected: {formattedLastConnected}</p>}
       </CardHeader>
       <CardContent>
         {!oauthEnabled ? (

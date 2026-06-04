@@ -33,6 +33,7 @@ export async function DELETE(
           username: "",
           pageId: "",
           pageName: "",
+          lastConnectedAt: null,
         },
       },
     }

@@ -9,6 +9,7 @@ export type ConnectedAccount = {
   pageId?: string;
   pageName?: string;
   refreshToken?: string;
+  lastConnectedAt?: Date | null;
 };
 
 export type UserDocument = {
@@ -38,6 +39,7 @@ const accountSchema = new Schema<ConnectedAccount>(
     pageId: String,
     pageName: String,
     refreshToken: String,
+    lastConnectedAt: Date,
   },
   { _id: false }
 );

@@ -1,87 +1,152 @@
 import crypto from "crypto";
 
-import { Platform, publishablePlatforms } from "@/lib/platforms";
+import type { SocialProvider } from "@/models/SocialProviderConfig";
+import { getSocialProviderConfig } from "@/lib/socialProviderConfigs";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
-type OAuthConfig = {
+type OAuthDefinition = {
   authUrl: string;
   tokenUrl: string;
-  clientId?: string;
-  clientSecret?: string;
   scopes: string[];
+  usesPkce?: boolean;
 };
 
-const configs: Record<Platform, OAuthConfig | null> = {
+const oauthDefinitions: Record<SocialProvider, OAuthDefinition> = {
   instagram: {
     authUrl: "https://www.facebook.com/v20.0/dialog/oauth",
     tokenUrl: "https://graph.facebook.com/v20.0/oauth/access_token",
-    clientId: process.env.INSTAGRAM_APP_ID,
-    clientSecret: process.env.INSTAGRAM_APP_SECRET,
     scopes: ["instagram_basic", "instagram_content_publish", "pages_show_list", "pages_read_engagement"],
   },
   twitter: {
     authUrl: "https://twitter.com/i/oauth2/authorize",
     tokenUrl: "https://api.twitter.com/2/oauth2/token",
-    clientId: process.env.TWITTER_CLIENT_ID,
-    clientSecret: process.env.TWITTER_CLIENT_SECRET,
     scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"],
+    usesPkce: true,
   },
   linkedin: {
     authUrl: "https://www.linkedin.com/oauth/v2/authorization",
     tokenUrl: "https://www.linkedin.com/oauth/v2/accessToken",
-    clientId: process.env.LINKEDIN_CLIENT_ID,
-    clientSecret: process.env.LINKEDIN_CLIENT_SECRET,
     scopes: ["openid", "profile", "w_member_social"],
   },
   facebook: {
     authUrl: "https://www.facebook.com/v20.0/dialog/oauth",
     tokenUrl: "https://graph.facebook.com/v20.0/oauth/access_token",
-    clientId: process.env.FACEBOOK_APP_ID,
-    clientSecret: process.env.FACEBOOK_APP_SECRET,
     scopes: ["pages_manage_posts", "pages_show_list", "pages_read_engagement"],
   },
-  pinterest: null,
-  threads: null,
 };
 
-export function isSupportedOAuthPlatform(platform: string): platform is Platform {
-  return publishablePlatforms.includes(platform as Platform);
+export type OAuthCredentials = {
+  clientId: string;
+  clientSecret: string;
+};
+
+export function isSupportedOAuthPlatform(platform: string): platform is SocialProvider {
+  return Object.prototype.hasOwnProperty.call(oauthDefinitions, platform);
 }
 
 export function createOAuthState() {
   return crypto.randomBytes(20).toString("hex");
 }
 
-export function getOAuthConfig(platform: Platform) {
-  const config = configs[platform];
+export function createPkceVerifier() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+export function createPkceChallenge(verifier: string) {
+  return crypto.createHash("sha256").update(verifier).digest("base64url");
+}
+
+export function getCallbackUrl(provider: SocialProvider) {
+  return `${APP_URL}/api/social/callback/${provider}`;
+}
+
+export async function getOAuthCredentialsForUser(userId: string, provider: SocialProvider) {
+  const config = await getSocialProviderConfig(userId, provider);
   if (!config) {
-    throw new Error(`${platform} is not supported yet.`);
+    throw new Error(`OAuth credentials for ${provider} are not configured.`);
   }
-  if (!config.clientId || !config.clientSecret) {
-    throw new Error(`OAuth credentials for ${platform} are not configured.`);
-  }
-  return config;
+
+  return {
+    clientId: config.clientId,
+    clientSecret: config.clientSecret,
+  } satisfies OAuthCredentials;
 }
 
-export function getCallbackUrl(platform: Platform) {
-  return `${APP_URL}/api/social/callback/${platform}`;
-}
+export function buildAuthorizationUrl(
+  provider: SocialProvider,
+  credentials: OAuthCredentials,
+  state: string,
+  codeVerifier?: string
+) {
+  const definition = oauthDefinitions[provider];
+  if (!definition) {
+    throw new Error(`${provider} is not supported yet.`);
+  }
 
-export function getConnectUrl(platform: Platform, state: string) {
-  const config = getOAuthConfig(platform);
   const params = new URLSearchParams({
-    client_id: config.clientId!,
-    redirect_uri: getCallbackUrl(platform),
+    client_id: credentials.clientId,
+    redirect_uri: getCallbackUrl(provider),
     response_type: "code",
     state,
-    scope: config.scopes.join(" "),
+    scope: definition.scopes.join(" "),
   });
 
-  if (platform === "twitter") {
-    params.set("code_challenge", state.slice(0, 40));
-    params.set("code_challenge_method", "plain");
+  if (definition.usesPkce) {
+    if (!codeVerifier) {
+      throw new Error("Missing PKCE verifier.");
+    }
+    params.set("code_challenge", createPkceChallenge(codeVerifier));
+    params.set("code_challenge_method", "S256");
   }
 
-  return `${config.authUrl}?${params.toString()}`;
+  return `${definition.authUrl}?${params.toString()}`;
+}
+
+export async function exchangeOAuthCode(
+  provider: SocialProvider,
+  credentials: OAuthCredentials,
+  code: string,
+  codeVerifier?: string
+) {
+  const definition = oauthDefinitions[provider];
+  if (!definition) {
+    throw new Error(`${provider} is not supported yet.`);
+  }
+
+  const params = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: getCallbackUrl(provider),
+    client_id: credentials.clientId,
+    client_secret: credentials.clientSecret,
+  });
+
+  if (definition.usesPkce) {
+    if (!codeVerifier) {
+      throw new Error("Missing PKCE verifier.");
+    }
+    params.set("code_verifier", codeVerifier);
+  }
+
+  const response = await fetch(definition.tokenUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params.toString(),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`OAuth token exchange failed for ${provider}: ${errorText}`);
+  }
+
+  return response.json() as Promise<{
+    access_token: string;
+    refresh_token?: string;
+    expires_in?: number;
+    scope?: string;
+    token_type?: string;
+  }>;
 }
